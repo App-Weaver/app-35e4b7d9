@@ -1,9 +1,9 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #0f172a;
-  --primary: #4f46e5;
+  --background: #faf6f0;
+  --foreground: #1c1917;
+  --primary: #0f766e;
 }
 
 @theme inline {
@@ -14,9 +14,12 @@
   --font-mono: var(--font-geist-mono);
 }
 
+html,
 body {
   background: var(--background);
   color: var(--foreground);
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 @keyframes notice-in {
@@ -30,8 +33,132 @@ body {
   }
 }
 
+@keyframes tile-pop {
+  0% {
+    opacity: 0.4;
+    transform: scale(0.72) translateY(-6px);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.08) translateY(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes tile-score-flash {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.75);
+  }
+  45% {
+    transform: scale(1.12);
+    box-shadow: 0 0 0 8px rgba(245, 158, 11, 0);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0);
+  }
+}
+
+@keyframes score-float {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 6px) scale(0.78);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(-50%, -10px) scale(1.12);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -52px) scale(0.96);
+  }
+}
+
+@keyframes particle-burst {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx), var(--dy)) scale(0.25);
+  }
+}
+
+@keyframes board-shake {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    transform: translate3d(-4px, 2px, 0);
+  }
+  40% {
+    transform: translate3d(4px, -2px, 0);
+  }
+  60% {
+    transform: translate3d(-3px, -1px, 0);
+  }
+  80% {
+    transform: translate3d(3px, 1px, 0);
+  }
+}
+
+@keyframes sheet-up {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes pulse-star {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(245, 158, 11, 0);
+  }
+}
+
 .animate-notice-in {
   animation: notice-in 200ms ease-out;
+}
+
+.animate-tile-pop {
+  animation: tile-pop 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.animate-tile-score {
+  animation: tile-score-flash 420ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.animate-score-float {
+  animation: score-float 950ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-particle {
+  animation: particle-burst 560ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-board-shake {
+  animation: board-shake 240ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+.animate-sheet-up {
+  animation: sheet-up 240ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.animate-pulse-star {
+  animation: pulse-star 1.8s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

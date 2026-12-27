@@ -15,12 +15,13 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "App",
-  description: "Built with App Weaver.",
+  title: "TileForge — Scrabble Word Board Game",
+  description:
+    "Play TileForge: a fast, tactile Scrabble-inspired 9x9 word board game with local-midnight Daily puzzles, roguelike Perk Runs, LexiBot matches, and persistent leaderboards.",
 };
 
 export const viewport: Viewport = {
-  themeColor: "#4F46E5",
+  themeColor: "#0F766E",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
