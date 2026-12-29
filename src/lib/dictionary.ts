@@ -27,6 +27,6 @@ export function getWordSet(): Set<string> {
 
 export function isValidWord(word: string): boolean {
   const normalized = word.trim().toUpperCase();
-  if (normalized.length < 2 || normalized.length > 9) return false;
+  if (normalized.length < 2 || normalized.length > 15) return false;
   return getWordSet().has(normalized);
 }

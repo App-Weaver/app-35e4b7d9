@@ -1,5 +1,6 @@
 export interface MetaProgress {
   totalXp: number;
+  eloRating: number;
   gamesPlayed: number;
   dailyCompletedDates: string[]; // cumulative local YYYY-MM-DD check-ins (never punishing!)
   bestDailyScore: number;
@@ -44,6 +45,7 @@ const GUEST_KEY = "tileforge_guest_v1";
 export function defaultMetaProgress(): MetaProgress {
   return {
     totalXp: 0,
+    eloRating: 1200,
     gamesPlayed: 0,
     dailyCompletedDates: [],
     bestDailyScore: 0,

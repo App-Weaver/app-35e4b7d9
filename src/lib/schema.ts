@@ -23,8 +23,13 @@ export async function ensureGameSchema(): Promise<boolean> {
           CREATE TABLE IF NOT EXISTS player_profiles (
             user_id TEXT PRIMARY KEY,
             display_name TEXT NOT NULL,
+            elo_rating INTEGER NOT NULL DEFAULT 1200,
             updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
           )
+        `;
+        await sql`
+          ALTER TABLE player_profiles
+          ADD COLUMN IF NOT EXISTS elo_rating INTEGER NOT NULL DEFAULT 1200
         `;
         await sql`
           CREATE TABLE IF NOT EXISTS leaderboard_scores (
@@ -61,6 +66,18 @@ export async function ensureGameSchema(): Promise<boolean> {
             PRIMARY KEY (user_id, puzzle_date)
           )
         `;
+        await sql`
+          CREATE TABLE IF NOT EXISTS multiplayer_rooms (
+            code TEXT PRIMARY KEY,
+            host_player_key TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'lobby',
+            max_players INTEGER NOT NULL DEFAULT 5,
+            state_json TEXT NOT NULL,
+            version INTEGER NOT NULL DEFAULT 1,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          )
+        `;
         return true;
       } catch (err) {
         schemaPromise = null;
@@ -74,34 +91,39 @@ export async function ensureGameSchema(): Promise<boolean> {
 
 export async function getResolvedUserDisplayName(
   session: VerifiedSession,
-): Promise<{ displayName: string; customDisplayName: string | null }> {
+): Promise<{ displayName: string; customDisplayName: string | null; eloRating: number }> {
   const fallback =
     sanitizeDisplayName(session.user.name) ??
     sanitizeDisplayName(session.user.email?.split("@")[0]) ??
     "Wordsmith";
 
   const sql = getSql();
-  if (!sql) return { displayName: fallback, customDisplayName: null };
+  if (!sql) return { displayName: fallback, customDisplayName: null, eloRating: 1200 };
 
   const ready = await ensureGameSchema();
-  if (!ready) return { displayName: fallback, customDisplayName: null };
+  if (!ready) return { displayName: fallback, customDisplayName: null, eloRating: 1200 };
 
   const userIds = getSessionUserIds(session);
   try {
     const rows = await sql`
-      SELECT display_name
+      SELECT display_name, elo_rating
       FROM player_profiles
       WHERE user_id = ANY(${userIds})
       ORDER BY updated_at DESC
       LIMIT 1
     `;
-    const row = rows[0] as { display_name?: string } | undefined;
+    const row = rows[0] as { display_name?: string; elo_rating?: number } | undefined;
     const custom = row?.display_name ? sanitizeDisplayName(row.display_name) : null;
+    const elo =
+      typeof row?.elo_rating === "number" && Number.isFinite(row.elo_rating)
+        ? Math.max(400, Math.min(3500, Math.round(row.elo_rating)))
+        : 1200;
     return {
       displayName: custom ?? fallback,
       customDisplayName: custom,
+      eloRating: elo,
     };
   } catch {
-    return { displayName: fallback, customDisplayName: null };
+    return { displayName: fallback, customDisplayName: null, eloRating: 1200 };
   }
 }

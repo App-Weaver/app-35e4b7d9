@@ -1,11 +1,31 @@
 import { getWordSet, isValidWord } from "./dictionary";
 
-export const BOARD_SIZE = 9;
-export const CENTER = 4;
+export const BOARD_SIZE = 15;
+export const CENTER = 7;
 export const RACK_SIZE = 7;
 
-export type GameMode = "daily" | "run" | "bot";
+export type GameMode = "daily" | "run" | "bot" | "local" | "network";
 export type BonusType = "NM" | "DL" | "TL" | "DW" | "TW" | "ST";
+
+export type CpuDifficultyId = "novice" | "club" | "expert" | "grandmaster";
+
+export interface CpuDifficultyDef {
+  id: CpuDifficultyId;
+  name: string;
+  elo: number;
+  tagline: string;
+}
+
+export const CPU_DIFFICULTIES: CpuDifficultyDef[] = [
+  { id: "novice", name: "Novice", elo: 800, tagline: "Short, casual words" },
+  { id: "club", name: "Club", elo: 1200, tagline: "Balanced everyday play" },
+  { id: "expert", name: "Expert", elo: 1600, tagline: "Strong hooks & bonuses" },
+  { id: "grandmaster", name: "Grandmaster", elo: 2000, tagline: "Optimal high-score play" },
+];
+
+export function getCpuDifficulty(id: CpuDifficultyId): CpuDifficultyDef {
+  return CPU_DIFFICULTIES.find((d) => d.id === id) ?? CPU_DIFFICULTIES[1];
+}
 
 export interface Tile {
   id: string;
@@ -24,7 +44,8 @@ export interface PlacedTile {
 export interface BoardCell {
   bonus: BonusType;
   tile: Tile | null;
-  owner?: "player" | "bot";
+  owner?: string; // "player" | "bot" | player id like "p0", "cpu1", etc.
+  ownerIndex?: number; // 0..4 for color-coded player tints
   turnPlaced?: number;
 }
 
@@ -102,12 +123,12 @@ export const LETTER_VALUES: Record<string, number> = {
   S: 1, T: 1, U: 1, V: 4, W: 4, X: 8, Y: 4, Z: 10, "": 0,
 };
 
-// Balanced 76-tile Scrabble bag tuned for 9x9 fast sessions
+// Official standard 100-tile English Scrabble distribution
 const TILE_DISTRIBUTION: Array<[string, number]> = [
-  ["A", 7], ["B", 2], ["C", 2], ["D", 3], ["E", 9], ["F", 2],
-  ["G", 2], ["H", 2], ["I", 7], ["J", 1], ["K", 1], ["L", 3],
-  ["M", 2], ["N", 5], ["O", 6], ["P", 2], ["Q", 1], ["R", 5],
-  ["S", 4], ["T", 5], ["U", 3], ["V", 1], ["W", 2], ["X", 1],
+  ["A", 9], ["B", 2], ["C", 2], ["D", 4], ["E", 12], ["F", 2],
+  ["G", 3], ["H", 2], ["I", 9], ["J", 1], ["K", 1], ["L", 4],
+  ["M", 2], ["N", 6], ["O", 8], ["P", 2], ["Q", 1], ["R", 6],
+  ["S", 4], ["T", 6], ["U", 4], ["V", 2], ["W", 2], ["X", 1],
   ["Y", 2], ["Z", 1], ["", 2],
 ];
 
@@ -132,8 +153,10 @@ export function mulberry32(seed: number): () => number {
   };
 }
 
-export function createBoard(seedStr?: string): BoardCell[][] {
-  // Classic symmetric 9x9 Scrabble layout
+/**
+ * Official 15x15 Scrabble premium square layout.
+ */
+export function createBoard(): BoardCell[][] {
   const layout: BonusType[][] = Array.from({ length: BOARD_SIZE }, () =>
     Array.from({ length: BOARD_SIZE }, () => "NM" as BonusType),
   );
@@ -141,40 +164,45 @@ export function createBoard(seedStr?: string): BoardCell[][] {
   // Center Star (Double Word)
   layout[CENTER][CENTER] = "ST";
 
-  // 4 Corner Triple Words
+  // 8 Triple Word squares
   const twCoords: Array<[number, number]> = [
-    [0, 0], [0, 8], [8, 0], [8, 8],
+    [0, 0], [0, 7], [0, 14],
+    [7, 0], [7, 14],
+    [14, 0], [14, 7], [14, 14],
   ];
   for (const [r, c] of twCoords) layout[r][c] = "TW";
 
-  // Subtle daily variation for inner bonus ring while keeping symmetry
-  const variant = seedStr ? hashString(seedStr) % 3 : 0;
-
-  const dwCoords: Array<[number, number]> =
-    variant === 1
-      ? [[1, 1], [1, 7], [7, 1], [7, 7], [0, 4], [8, 4], [4, 0], [4, 8]]
-      : [[1, 1], [1, 7], [7, 1], [7, 7], [2, 2], [2, 6], [6, 2], [6, 6]];
-
-  const tlCoords: Array<[number, number]> =
-    variant === 2
-      ? [[0, 3], [0, 5], [8, 3], [8, 5], [3, 0], [5, 0], [3, 8], [5, 8]]
-      : [[1, 4], [7, 4], [4, 1], [4, 7], [2, 0], [6, 0], [2, 8], [6, 8]];
-
-  const dlCoords: Array<[number, number]> = [
-    [0, 2], [0, 6], [8, 2], [8, 6],
-    [2, 4], [6, 4], [4, 2], [4, 6],
-    [3, 3], [3, 5], [5, 3], [5, 5],
+  // 16 Double Word squares (diagonals)
+  const dwCoords: Array<[number, number]> = [
+    [1, 1], [2, 2], [3, 3], [4, 4],
+    [1, 13], [2, 12], [3, 11], [4, 10],
+    [13, 1], [12, 2], [11, 3], [10, 4],
+    [13, 13], [12, 12], [11, 11], [10, 10],
   ];
+  for (const [r, c] of dwCoords) layout[r][c] = "DW";
 
-  for (const [r, c] of dlCoords) {
-    if (layout[r][c] === "NM") layout[r][c] = "DL";
-  }
-  for (const [r, c] of tlCoords) {
-    if (layout[r][c] === "NM") layout[r][c] = "TL";
-  }
-  for (const [r, c] of dwCoords) {
-    if (layout[r][c] === "NM") layout[r][c] = "DW";
-  }
+  // 12 Triple Letter squares
+  const tlCoords: Array<[number, number]> = [
+    [1, 5], [1, 9],
+    [5, 1], [5, 5], [5, 9], [5, 13],
+    [9, 1], [9, 5], [9, 9], [9, 13],
+    [13, 5], [13, 9],
+  ];
+  for (const [r, c] of tlCoords) layout[r][c] = "TL";
+
+  // 24 Double Letter squares
+  const dlCoords: Array<[number, number]> = [
+    [0, 3], [0, 11],
+    [2, 6], [2, 8],
+    [3, 0], [3, 7], [3, 14],
+    [6, 2], [6, 6], [6, 8], [6, 12],
+    [7, 3], [7, 11],
+    [8, 2], [8, 6], [8, 8], [8, 12],
+    [11, 0], [11, 7], [11, 14],
+    [12, 6], [12, 8],
+    [14, 3], [14, 11],
+  ];
+  for (const [r, c] of dlCoords) layout[r][c] = "DL";
 
   return layout.map((row) =>
     row.map((bonus) => ({
@@ -203,7 +231,7 @@ export function createTileBag(seedStr?: string): Tile[] {
     const j = Math.floor(rng() * (i + 1));
     [bag[i], bag[j]] = [bag[j], bag[i]];
   }
-  // Guarantee playable opening rack (at least 2 vowels and 2 consonants in top 7)
+  // Guarantee playable opening rack (at least 2 vowels in top 7)
   let vowelsInTop7 = 0;
   for (let i = 0; i < Math.min(7, bag.length); i++) {
     if (VOWELS.has(bag[i].letter) || bag[i].isBlank) vowelsInTop7++;
@@ -281,7 +309,6 @@ export function evaluatePlacement(
     return emptyResult("Place tiles on the board");
   }
 
-  // Check blanks have assigned letters & cells are empty
   const placedMap = new Map<string, PlacedTile>();
   for (const p of placements) {
     if (p.row < 0 || p.row >= BOARD_SIZE || p.col < 0 || p.col >= BOARD_SIZE) {
@@ -321,14 +348,19 @@ export function evaluatePlacement(
       return emptyResult("First word must be at least 2 letters");
     }
   } else {
-    // Must touch at least one existing tile
     let touches = false;
     for (const p of placements) {
       const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
       for (const [dr, dc] of dirs) {
         const nr = p.row + dr;
         const nc = p.col + dc;
-        if (nr >= 0 && nr < BOARD_SIZE && nc >= 0 && nc < BOARD_SIZE && board[nr][nc].tile !== null) {
+        if (
+          nr >= 0 &&
+          nr < BOARD_SIZE &&
+          nc >= 0 &&
+          nc < BOARD_SIZE &&
+          board[nr][nc].tile !== null
+        ) {
           touches = true;
           break;
         }
@@ -340,7 +372,6 @@ export function evaluatePlacement(
     }
   }
 
-  // Determine primary axis and verify contiguity
   let horizontal = sameRow;
   if (placements.length === 1) {
     const p = placements[0];
@@ -431,7 +462,6 @@ export function evaluatePlacement(
     words.push(mainWord);
   }
 
-  // Perpendicular cross-words
   for (const p of placements) {
     const cross = scoreWordAlong(
       p.row,
@@ -535,32 +565,64 @@ export function evaluatePlacement(
   };
 }
 
+/**
+ * Standard Elo rating update for a human player against 1 to 3 CPU opponents.
+ */
+export function calculateEloUpdate(
+  playerElo: number,
+  playerScore: number,
+  opponents: Array<{ elo: number; score: number }>,
+): { newElo: number; delta: number } {
+  if (opponents.length === 0) {
+    return { newElo: playerElo, delta: 0 };
+  }
+  const K = 32;
+  let totalDiff = 0;
+  for (const opp of opponents) {
+    const expected = 1 / (1 + Math.pow(10, (opp.elo - playerElo) / 400));
+    const actual = playerScore > opp.score ? 1 : playerScore === opp.score ? 0.5 : 0;
+    totalDiff += actual - expected;
+  }
+  // Scale cleanly for multi-CPU games so 2-3 opponents feel meaningful without extreme swings
+  const scale = (K / opponents.length) * (1 + 0.15 * (opponents.length - 1));
+  const delta = Math.round(scale * totalDiff);
+  const newElo = Math.max(400, playerElo + delta);
+  return { newElo, delta: newElo - playerElo };
+}
+
 export interface BotMoveCandidate {
   placements: PlacedTile[];
   evaluation: MoveEvaluation;
 }
 
 /**
- * Fast anchor-based Scrabble solver for LexiBot & post-run missed-move hints.
- * Runs in ~20-60ms on a 9x9 board.
+ * Fast active-region anchor Scrabble solver for 15x15 boards.
+ * Supports 4 Elo-calibrated CPU difficulty levels:
+ *   novice (800), club (1200), expert (1600), grandmaster (2000).
  */
 export function findBestMove(
   board: BoardCell[][],
   rack: Tile[],
-  options?: { competitive?: boolean; maxCandidates?: number },
+  options?: {
+    difficulty?: CpuDifficultyId;
+    maxCandidates?: number;
+  },
 ): BotMoveCandidate | null {
   if (rack.length === 0) return null;
+  const difficulty = options?.difficulty ?? "grandmaster";
   const wordSet = getWordSet();
   const empty = isBoardEmpty(board);
   const candidates: BotMoveCandidate[] = [];
-  const maxCands = options?.maxCandidates ?? 80;
 
-  // Count rack letters (treat blanks as 'E','S','A','R','T' for fast search)
+  const maxWordLen =
+    difficulty === "novice" ? 4 : difficulty === "club" ? 5 : difficulty === "expert" ? 7 : 8;
+  const maxCands =
+    options?.maxCandidates ??
+    (difficulty === "grandmaster" ? 150 : difficulty === "expert" ? 100 : 70);
+
   const rackTiles = rack.map((t) => ({ ...t }));
   const blankChoices = ["E", "A", "S", "R", "T", "O", "N"];
 
-  // Helper: check if a word can be built from a fixed pattern + rack
-  // pattern[i] is an existing board char or null (must be filled from rack)
   const tryPattern = (
     word: string,
     startR: number,
@@ -578,7 +640,6 @@ export function findBestMove(
       if (existing) {
         if (getEffectiveLetter(existing) !== ch) return null;
       } else {
-        // Find matching non-blank tile first
         let match = rackTiles.find((t) => !t.isBlank && !usedIds.has(t.id) && t.letter === ch);
         if (!match) {
           match = rackTiles.find((t) => t.isBlank && !usedIds.has(t.id));
@@ -594,7 +655,6 @@ export function findBestMove(
     return placements.length > 0 ? placements : null;
   };
 
-  // Build available letter counts from rack for rapid filtering
   const rackCounts: Record<string, number> = {};
   let blankCount = 0;
   for (const t of rackTiles) {
@@ -602,7 +662,6 @@ export function findBestMove(
     else rackCounts[t.letter] = (rackCounts[t.letter] ?? 0) + 1;
   }
 
-  // Collect anchor lines (row or col segments that touch at least one tile or center)
   interface LineSlot {
     startR: number;
     startC: number;
@@ -614,9 +673,10 @@ export function findBestMove(
   }
 
   const slots: LineSlot[] = [];
+  const boardLetters = new Set<string>();
 
   if (empty) {
-    for (let len = 2; len <= Math.min(7, BOARD_SIZE); len++) {
+    for (let len = 2; len <= Math.min(maxWordLen, RACK_SIZE); len++) {
       const startC = Math.max(0, CENTER - Math.floor(len / 2));
       if (startC + len <= BOARD_SIZE) {
         slots.push({
@@ -631,11 +691,36 @@ export function findBestMove(
       }
     }
   } else {
-    // Find rows and cols with existing tiles or adjacent to existing tiles
+    // Compute active bounding box of placed tiles + 1-cell margin for speed on 15x15
+    let minRow = BOARD_SIZE - 1;
+    let maxRow = 0;
+    let minCol = BOARD_SIZE - 1;
+    let maxCol = 0;
+    for (let r = 0; r < BOARD_SIZE; r++) {
+      for (let c = 0; c < BOARD_SIZE; c++) {
+        const t = board[r][c].tile;
+        if (t) {
+          boardLetters.add(getEffectiveLetter(t));
+          if (r < minRow) minRow = r;
+          if (r > maxRow) maxRow = r;
+          if (c < minCol) minCol = c;
+          if (c > maxCol) maxCol = c;
+        }
+      }
+    }
+    const rLow = Math.max(0, minRow - 1);
+    const rHigh = Math.min(BOARD_SIZE - 1, maxRow + 1);
+    const cLow = Math.max(0, minCol - 1);
+    const cHigh = Math.min(BOARD_SIZE - 1, maxCol + 1);
+
     const addLineSlots = (dr: number, dc: number) => {
-      for (let line = 0; line < BOARD_SIZE; line++) {
-        for (let start = 0; start < BOARD_SIZE; start++) {
-          // Ensure cell immediately before start is empty/OOB
+      const lineLow = dr === 0 ? rLow : cLow;
+      const lineHigh = dr === 0 ? rHigh : cHigh;
+      const posLow = Math.max(0, (dr === 0 ? cLow : rLow) - 4);
+      const posHigh = Math.min(BOARD_SIZE - 1, (dr === 0 ? cHigh : rHigh) + 4);
+
+      for (let line = lineLow; line <= lineHigh; line++) {
+        for (let start = posLow; start <= posHigh; start++) {
           const prevR = dr === 0 ? line : start - 1;
           const prevC = dc === 0 ? line : start - 1;
           if (
@@ -648,8 +733,7 @@ export function findBestMove(
             continue;
           }
 
-          for (let len = 2; len <= 7 && start + len <= BOARD_SIZE; len++) {
-            // Ensure cell immediately after end is empty/OOB
+          for (let len = 2; len <= maxWordLen && start + len <= BOARD_SIZE; len++) {
             const nextR = dr === 0 ? line : start + len;
             const nextC = dc === 0 ? line : start + len;
             if (
@@ -675,7 +759,6 @@ export function findBestMove(
                 touchesBoard = true;
               } else {
                 fixed.push(null);
-                // Check perpendicular neighbor
                 const p1r = r + (dr === 0 ? -1 : 0);
                 const p1c = c + (dc === 0 ? -1 : 0);
                 const p2r = r + (dr === 0 ? 1 : 0);
@@ -709,28 +792,20 @@ export function findBestMove(
     addLineSlots(1, 0);
   }
 
-  // Prioritize slots with fixed letters (hooks/intersections) and medium lengths
   slots.sort((a, b) => b.fixedCount - a.fixedCount || b.len - a.len);
-  const limitedSlots = slots.slice(0, 90);
+  const limitedSlots = slots.slice(0, difficulty === "grandmaster" ? 130 : 85);
 
-  // Build compact pool of candidate words by iterating dictionary once against rack+board letters
-  const boardLetters = new Set<string>();
-  for (let r = 0; r < BOARD_SIZE; r++) {
-    for (let c = 0; c < BOARD_SIZE; c++) {
-      const t = board[r][c].tile;
-      if (t) boardLetters.add(getEffectiveLetter(t));
-    }
-  }
   const rackLetters = new Set<string>(Object.keys(rackCounts));
   if (blankCount > 0) {
     for (const ch of blankChoices) rackLetters.add(ch);
   }
 
-  const wordsByLen: Record<number, string[]> = { 2: [], 3: [], 4: [], 5: [], 6: [], 7: [] };
+  const wordsByLen: Record<number, string[]> = {
+    2: [], 3: [], 4: [], 5: [], 6: [], 7: [], 8: [],
+  };
   for (const word of wordSet) {
     const l = word.length;
-    if (l < 2 || l > 7) continue;
-    // Quick feasibility check: at most 2 letters can come from board, rest from rack
+    if (l < 2 || l > maxWordLen) continue;
     let missing = 0;
     const temp: Record<string, number> = {};
     let ok = true;
@@ -784,12 +859,25 @@ export function findBestMove(
   if (candidates.length === 0) return null;
   candidates.sort((a, b) => b.evaluation.totalScore - a.evaluation.totalScore);
 
-  if (options?.competitive && candidates.length > 3) {
-    // Pick between 2nd and 4th best so LexiBot feels smart yet beatable
-    const pickIdx = Math.min(candidates.length - 1, 1 + Math.floor(Math.random() * 3));
-    return candidates[pickIdx];
+  const n = candidates.length;
+  if (difficulty === "grandmaster" || n === 1) {
+    return candidates[0];
   }
-  return candidates[0];
+  if (difficulty === "expert") {
+    const idx = Math.min(n - 1, Math.floor(Math.random() * Math.min(4, Math.max(1, Math.floor(n * 0.2)))));
+    return candidates[idx];
+  }
+  if (difficulty === "club") {
+    const low = Math.floor(n * 0.35);
+    const high = Math.max(low, Math.floor(n * 0.65));
+    const idx = low + Math.floor(Math.random() * (high - low + 1));
+    return candidates[Math.min(n - 1, idx)];
+  }
+  // novice (800 Elo): lower-scoring valid words
+  const low = Math.floor(n * 0.65);
+  const high = n - 1;
+  const idx = low + Math.floor(Math.random() * (high - low + 1));
+  return candidates[Math.min(n - 1, idx)];
 }
 
 export function buildDailyShareText(
